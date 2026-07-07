@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:capstone_flutter/constants/colors.dart';
 import 'package:capstone_flutter/models/job.dart';
 import 'package:capstone_flutter/services/api_service.dart';
+import 'package:capstone_flutter/screens/login_screen.dart';
+import 'package:capstone_flutter/screens/main_layout.dart';
+import 'package:dio/dio.dart';
 
 class JobDetailScreen extends StatefulWidget {
   final Job job;
@@ -146,6 +149,115 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Không thể gửi bình luận. Vui lòng kiểm tra lại kết nối hoặc đăng nhập!'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
+
+  Future<void> _bookJob(PricePackage package) async {
+    final token = ApiService().userToken;
+    final userId = ApiService().userId;
+
+    if (token == null || token.isEmpty || userId == null || userId == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Vui lòng đăng nhập tài khoản để thuê công việc!'),
+          backgroundColor: AppColors.error,
+          action: SnackBarAction(
+            label: 'ĐĂNG NHẬP',
+            textColor: Colors.white,
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const LoginScreen()),
+              );
+            },
+          ),
+        ),
+      );
+      return;
+    }
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      ),
+    );
+
+    try {
+      final response = await ApiService().dio.post(
+        'thue-cong-viec',
+        data: {
+          'maCongViec': int.tryParse(_currentJob.id) ?? 0,
+          'maNguoiThue': userId,
+          'ngayThue': DateTime.now().toIso8601String(),
+          'hoanThanh': false,
+        },
+      );
+
+      if (mounted) Navigator.pop(context);
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        if (mounted) {
+          showDialog(
+            context: context,
+            builder: (context) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Row(
+                children: [
+                  Icon(Icons.check_circle, color: AppColors.primary),
+                  SizedBox(width: 8),
+                  Text('Thành Công', style: TextStyle(color: AppColors.textDark, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              content: Text(
+                'Đặt thuê dịch vụ "${_currentJob.title}" (${package.type} Package) với giá \$${package.price.toStringAsFixed(0)} thành công!',
+                style: const TextStyle(color: AppColors.textDark, height: 1.4),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Đóng', style: TextStyle(color: AppColors.textLight)),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (context) => const MainLayout(initialTab: 3)),
+                      (route) => false,
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: const Text('Xem đơn hàng', style: TextStyle(color: Colors.white)),
+                ),
+              ],
+            ),
+          );
+        }
+      } else {
+        _showBookingErrorSnackBar('Đặt thuê thất bại từ máy chủ.');
+      }
+    } catch (e) {
+      if (mounted) Navigator.pop(context);
+      String errorMsg = 'Đặt thuê thất bại. Vui lòng thử lại sau.';
+      if (e is DioException && e.response != null) {
+        errorMsg = e.response?.data['content']?.toString() ?? e.response?.data['message']?.toString() ?? errorMsg;
+      }
+      _showBookingErrorSnackBar(errorMsg);
+    }
+  }
+
+  void _showBookingErrorSnackBar(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
           backgroundColor: AppColors.error,
         ),
       );
@@ -435,14 +547,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
                           width: double.infinity,
                           height: 48,
                           child: ElevatedButton(
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('Selected ${package.type} Package (\$${package.price.toStringAsFixed(0)})!'),
-                                  backgroundColor: AppColors.primary,
-                                ),
-                              );
-                            },
+                            onPressed: () => _bookJob(package),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.primary,
                               elevation: 0,

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:capstone_flutter/constants/colors.dart';
 import 'package:capstone_flutter/services/api_service.dart';
 import 'package:capstone_flutter/screens/login_screen.dart';
+import 'package:capstone_flutter/models/job.dart';
+import 'package:capstone_flutter/screens/job_detail_screen.dart';
 import 'package:dio/dio.dart';
 
 class OrdersScreen extends StatefulWidget {
@@ -102,11 +104,177 @@ class _OrdersScreenState extends State<OrdersScreen> with SingleTickerProviderSt
     }
   }
 
+  Future<void> _navigateToJobDetail(int jobId) async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      ),
+    );
+
+    try {
+      final response = await ApiService().dio.get('cong-viec/lay-cong-viec-chi-tiet/$jobId');
+      if (mounted) Navigator.pop(context);
+
+      if (response.statusCode == 200) {
+        dynamic data = response.data['content'];
+        Map<String, dynamic>? detailJson;
+        if (data is List && data.isNotEmpty) {
+          detailJson = data[0];
+        } else if (data is Map<String, dynamic>) {
+          detailJson = data;
+        }
+
+        if (detailJson != null && mounted) {
+          final job = Job.fromApiJson(detailJson);
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => JobDetailScreen(job: job),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không thể tải chi tiết công việc.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _completeJob(dynamic bookingId) async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      ),
+    );
+
+    try {
+      final response = await ApiService().dio.post(
+        'thue-cong-viec/hoan-thanh-cong-viec/$bookingId',
+      );
+
+      if (mounted) Navigator.pop(context);
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Đã cập nhật trạng thái hoàn thành công việc thành công!'),
+              backgroundColor: AppColors.primary,
+            ),
+          );
+          _fetchBookings();
+        }
+      } else {
+        _showErrorSnackBar('Cập nhật hoàn thành thất bại.');
+      }
+    } catch (e) {
+      if (mounted) Navigator.pop(context);
+      String errorMsg = 'Cập nhật thất bại. Vui lòng thử lại sau.';
+      if (e is DioException && e.response != null) {
+        errorMsg = e.response?.data['content']?.toString() ?? e.response?.data['message']?.toString() ?? errorMsg;
+      }
+      _showErrorSnackBar(errorMsg);
+    }
+  }
+
+  void _showErrorSnackBar(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
+
+  Future<void> _cancelJob(dynamic bookingId) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Hủy đơn hàng', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textDark)),
+        content: const Text('Bạn có chắc chắn muốn hủy đơn hàng này không?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Quay lại', style: TextStyle(color: Color(0xFF64748B))),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: const Text('Xác nhận hủy', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+    if (!mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      ),
+    );
+
+    try {
+      final response = await ApiService().dio.delete(
+        'thue-cong-viec/$bookingId',
+      );
+
+      if (mounted) Navigator.pop(context);
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Đã hủy đơn hàng thành công!'),
+              backgroundColor: AppColors.primary,
+            ),
+          );
+          _fetchBookings();
+        }
+      } else {
+        _showErrorSnackBar('Hủy đơn hàng thất bại.');
+      }
+    } catch (e) {
+      if (mounted) Navigator.pop(context);
+      String errorMsg = 'Hủy đơn hàng thất bại. Vui lòng thử lại sau.';
+      if (e is DioException && e.response != null) {
+        errorMsg = e.response?.data['content']?.toString() ?? e.response?.data['message']?.toString() ?? errorMsg;
+      }
+      _showErrorSnackBar(errorMsg);
+    }
+  }
+
   List<dynamic> _getItemsByTab(int tabIndex) {
-    
     final List<dynamic> combinedList = [];
     
-    for (var b in _realBookings) {
+    final sortedBookings = List<dynamic>.from(_realBookings);
+    sortedBookings.sort((a, b) {
+      final idA = a['id'] is int ? a['id'] : int.tryParse(a['id']?.toString() ?? '') ?? 0;
+      final idB = b['id'] is int ? b['id'] : int.tryParse(b['id']?.toString() ?? '') ?? 0;
+      return idB.compareTo(idA);
+    });
+
+    for (var b in sortedBookings) {
       final isCompleted = b['hoanThanh'] == true;
       final job = b['congViec'] ?? {};
       final String title = job['tenCongViec'] ?? 'Thuê công việc #${b['id']}';
@@ -124,6 +292,7 @@ class _OrdersScreenState extends State<OrdersScreen> with SingleTickerProviderSt
         'progress': isCompleted ? 1.0 : 0.4,
         'freelancer': 'Freelancer #${b['maNguoiThue'] ?? 'Hệ thống'}',
         'isReal': true,
+        'rawBooking': b,
       });
     }
 
@@ -204,23 +373,33 @@ class _OrdersScreenState extends State<OrdersScreen> with SingleTickerProviderSt
   }
 
   Widget _buildOrderCard(Map<String, dynamic> order) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.01),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return GestureDetector(
+      onTap: () {
+        if (order['isReal'] == true) {
+          final booking = order['rawBooking'];
+          final jobId = booking['maCongViec'] ?? (booking['congViec'] != null ? booking['congViec']['id'] : null);
+          if (jobId != null) {
+            _navigateToJobDetail(jobId);
+          }
+        }
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.01),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -331,8 +510,39 @@ class _OrdersScreenState extends State<OrdersScreen> with SingleTickerProviderSt
               ),
             ],
           ),
+          if (order['status'] == 'Đang thực hiện' && order['isReal'] == true) ...[
+            const Divider(height: 24, color: Color(0xFFF1F5F9)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => _cancelJob(order['rawBooking']['id']),
+                  icon: const Icon(Icons.cancel_outlined, size: 16, color: AppColors.error),
+                  label: const Text('Hủy đơn', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.error)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.error),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  onPressed: () => _completeJob(order['rawBooking']['id']),
+                  icon: const Icon(Icons.check_circle_outline, size: 16, color: Colors.white),
+                  label: const Text('Hoàn thành', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    elevation: 0,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
+    ),
     );
   }
 
